@@ -18,6 +18,7 @@ local busy = false
 
 local query = ""
 local expanded = {}
+local searchExpanded = {}  -- explicit choices for the current search only
 local blinkOn = true
 local blinkAccum = 0
 
@@ -170,6 +171,9 @@ local function expandedKey()
   for k, v in pairs(expanded) do
     if v then t[#t + 1] = k end
   end
+  for k, v in pairs(searchExpanded) do
+    t[#t + 1] = (v and "+" or "-") .. k
+  end
   table.sort(t)
   return table.concat(t, ",")
 end
@@ -197,7 +201,10 @@ local function buildLocationList()
       end
     end
     if cMatch or #hits > 0 then
-      local open = expanded[c.code] == true or (q ~= "" and #hits > 0 and not cMatch)
+      local open = searchExpanded[c.code]
+      if open == nil then
+        open = expanded[c.code] == true or (q ~= "" and not cMatch)
+      end
       local isSel = selected.country == c.code and not selected.city
 
       rows[#rows + 1] = ui.row({
@@ -210,7 +217,11 @@ local function buildLocationList()
           glyph = open and "chevron-down" or "chevron-right",
           variant = "ghost",
           onClick = function()
-            expanded[c.code] = not (expanded[c.code] == true)
+            if q == "" then
+              expanded[c.code] = not open
+            else
+              searchExpanded[c.code] = not open
+            end
             scheduleRender()
           end,
         }),
@@ -345,7 +356,12 @@ function render()
     ui.input({
       key = "search", value = query, placeholder = "Search country or city…",
       enabled = status.loggedIn ~= false,
-      onChange = function(v) query = v; scheduleRender() end,
+      onChange = function(v)
+        if v == query then return end
+        query = v
+        searchExpanded = {}
+        scheduleRender()
+      end,
     }),
     ui.scroll({ flexGrow = 1, gap = 2, align = "stretch", minHeight = 210 }, locationList()),
 
@@ -400,6 +416,7 @@ function onOpen(_context)
   pull()
   query = ""
   expanded = {}
+  searchExpanded = {}
   pendingRender = false
   lastRenderMs = noctalia.nowMs()
   panel.setNeedsFrameTick(true)  -- drives the throttled render + marker blink
